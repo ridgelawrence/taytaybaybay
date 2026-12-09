@@ -1,0 +1,5 @@
+---
+# cPanel runs this when you press "Deploy HEAD Commit" (Git Version Control > Manage > Pull or Deploy).
+deployment:
+  tasks:
+    - /bin/sh deploy.sh
