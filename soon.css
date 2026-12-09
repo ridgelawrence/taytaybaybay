@@ -1,0 +1,85 @@
+/* Shared by every coming-soon option: the studio, the name, the two corners, the pull chain. */
+
+:root {
+  color-scheme: light dark;
+  /* The pull chain writes its override into <meta name="color-scheme">; this maps it back to CSS. */
+  &:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+  &:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
+
+  --wall: light-dark(#f7f6f2, #181716);
+  --ground: light-dark(#eeece6, #121110);
+  --ground-far: light-dark(#e4e1d9, #0b0a0a);
+  --shade: light-dark(rgb(70 60 45 / .08), rgb(0 0 0 / .5));
+  --ink: light-dark(#2b2a28, #d9d5cc);
+  --floor: 76dvh; /* where the wall turns into floor */
+  --mid: 50%;     /* the vertical line everything is centred on */
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+
+  background: light-dark(#fff, #000);
+  color: var(--ink);
+  font-family: var(--serif);
+  -webkit-text-size-adjust: 100%;
+}
+
+body { margin: 0; min-height: 100dvh; overflow: hidden; }
+main { position: fixed; inset: 0; }
+
+/* A seamless backdrop: wall, a soft turn, floor, corners falling off. It arrives first. */
+.studio {
+  position: fixed; inset: 0; z-index: -1;
+  background:
+    radial-gradient(130% 80% at 50% 36%, transparent 42%, var(--shade)),
+    linear-gradient(var(--wall) calc(var(--floor) - 9dvh), var(--ground) calc(var(--floor) + 3dvh), var(--ground-far));
+  animation: arrive 2.2s ease-out both;
+}
+@keyframes arrive { from { opacity: 0; } }
+
+.name { margin: 0; text-align: center; text-transform: lowercase; }
+.name h1 { margin: 0 0 2.6em; font: 400 clamp(.78rem, .68rem + .45vw, .98rem)/1 var(--serif); letter-spacing: .34em; text-indent: .34em; opacity: .74; }
+.name p { margin: 0; font: italic 400 clamp(.68rem, .62rem + .25vw, .8rem)/1 var(--serif); letter-spacing: .1em; opacity: .5; }
+/* Opened across two screens: centre on the left one, not on the hinge. Not tried on a real device. */
+@media (horizontal-viewport-segments: 2) { :root { --mid: calc(env(viewport-segment-width 0 0) / 2); } }
+.centre { position: absolute; left: var(--mid); top: 44dvh; translate: -50% -50%; white-space: nowrap; }
+
+/* The two corners: there if you look for them. */
+.ig, .copy {
+  position: fixed; bottom: max(1.1rem, env(safe-area-inset-bottom)); z-index: 2;
+  font: 400 .62rem/1 var(--serif); letter-spacing: .14em; text-transform: lowercase;
+  color: inherit; text-decoration: none; opacity: .26; transition: opacity .5s;
+}
+.ig { left: max(1.3rem, env(safe-area-inset-left)); padding: .9rem .9rem .9rem 0; margin: -.9rem 0; }
+.copy { right: max(1.3rem, env(safe-area-inset-right)); }
+.ig:hover, .ig:focus-visible { opacity: .8; }
+:focus-visible { outline: 1px solid currentColor; outline-offset: 4px; }
+
+/* The pull chain, top right. Each link hangs from the one above, so a sway travels down it. */
+.chain {
+  position: fixed; top: 0; right: max(1.6rem, 6vw, env(safe-area-inset-right)); z-index: 3;
+  width: 44px; height: 132px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer;
+  opacity: .5; transition: opacity .4s, translate .16s ease-out; -webkit-tap-highlight-color: transparent;
+}
+.chain:hover, .chain:focus-visible { opacity: .85; }
+.chain.pulled { translate: 0 11px; }
+.chain i {
+  position: absolute; left: 50%; top: 100%; width: 3px; height: 18px; margin-left: -1.5px;
+  background: radial-gradient(circle, currentColor 1.1px, transparent 1.6px) center top / 3px 4.5px repeat-y;
+  transform-origin: 50% 0;
+}
+.chain > i { top: 0; }
+.chain b { /* the little weight at the end */
+  position: absolute; left: 50%; top: 100%; width: 5px; height: 11px; margin-left: -2.5px;
+  border-radius: 2.5px 2.5px 3px 3px; background: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chain.swing i { animation: sway 1.9s ease-in-out both; }
+  .chain.swing > i > i { animation-delay: 60ms; }
+  .chain.swing > i > i > i { animation-delay: 120ms; }
+  .chain.swing > i > i > i > i { animation-delay: 180ms; }
+  .chain.swing > i > i > i > i > i { animation-delay: 240ms; }
+  .chain.swing > i > i > i > i > i > i { animation-delay: 300ms; }
+}
+@keyframes sway { 18% { rotate: 5deg; } 42% { rotate: -3.6deg; } 64% { rotate: 2.2deg; } 84% { rotate: -1deg; } }
+
+/* Lights changing: a slow cross-fade where the browser can do one. */
+::view-transition-group(root) { animation-duration: .7s; }
+
