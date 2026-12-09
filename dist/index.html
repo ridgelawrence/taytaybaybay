@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<script>try { document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem('color-scheme') ?? 'light dark' } catch {}</script>
+<title>Taylor Murphy Studio</title>
+<meta name="description" content="Taylor Murphy Studio. Coming eventually.">
+<link rel="stylesheet" href="soon.css">
+<style>
+/* Option 1, petals: her graphite zinnia is drawn in, then sheds onto the studio floor, and the name is what's left. */
+main { --cy: 43dvh; --s: min(58vmin, 500px); }
+.name { transition: opacity 4s ease .8s; }
+.waiting .name { opacity: 0; }
+
+.flower {
+  position: absolute; left: var(--mid); top: var(--cy); width: var(--s); aspect-ratio: 1; translate: -50% -50%;
+  padding: 0; border: 0; background: none; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+/* While the flower is whole it is one canvas: drawn in there, and still there until a petal comes loose. */
+.flower canvas { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--ink); }
+/* Every piece is the whole drawing, used as a mask and cut down to one petal, so the ink takes the theme's colour.
+   A piece stays unseen (but still feels the pointer) until it comes loose and is lifted off the canvas. */
+.petal {
+  position: absolute; inset: 0; background: var(--ink); mask: url(zinnia.png) center / 100% 100% no-repeat; opacity: 0;
+  transform-origin: var(--o);
+  --tx: calc(var(--dx) * var(--s));
+  --ty: calc(var(--floor) + 2dvh - var(--cy) - var(--oy) * var(--s) + var(--dz) * 10dvh);
+}
+.petal.loose, .petal.down, .petal.ready, .undrawn .petal { opacity: 1; }
+.heart { clip-path: circle(10.3%); --o: center; } /* the seed head: it never falls, it bursts */
+.petal.loose { transform-origin: var(--hinge); animation: wiggle .34s ease-in-out infinite alternate; } /* trembling where it is attached */
+.petal.down { translate: var(--tx) var(--ty); transform: scaleY(.38) rotate(var(--spin)); } /* lying on the floor */
+@keyframes wiggle { from { rotate: -2.4deg; } to { rotate: 2.4deg; } }
+.dust { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="studio"></div>
+<main>
+  <div class="name centre"><h1>taylor murphy</h1><p>coming eventually</p></div>
+  <button class="flower" aria-label="Let the petals fall faster"></button>
+</main>
+<a class="ig" href="https://www.instagram.com/chiaroscurocutie/" rel="me noopener">instagram</a>
+<small class="copy">© 2026 taylor murphy</small>
+<script src="soon.js"></script>
+<script src="zinnia-draw.js"></script>
+<script>
+const main = document.querySelector('main'), flower = document.querySelector('.flower');
+const rand = (a, b) => a + Math.random() * (b - a);
+const at = (deg, r) => [50 + r * Math.sin(deg * Math.PI / 180), 50 - r * Math.cos(deg * Math.PI / 180)]; // % of the drawing
+const pct = ([x, y]) => `${x}% ${y}%`;
+const piece = (css, shape, cls = '') => {
+  const p = flower.appendChild(document.createElement('i'));
+  p.className = 'petal ' + cls;
+  p.style.cssText = `${css}; --dx: ${rand(-.24, .24)}; --dz: ${Math.random()}; --spin: ${rand(-150, 150)}deg`;
+  p.shape = shape; // what to cut out of the canvas when this piece comes away
+  return p;
+};
+
+// Where the drawing is cut: degrees clockwise from 12 o'clock, in the gaps between her petals.
+const cuts = [8, 30, 52, 75, 100, 125, 150, 170, 195, 216, 240, 262, 285, 306, 328, 350, 368];
+const petals = cuts.slice(1).map((b, i) => {
+  const a = cuts[i], mid = (a + b) / 2, rad = mid * Math.PI / 180;
+  const shape = [at(a, 10.3), at(a, 75), at(mid, 75), at(b, 75), at(b, 10.3), at(mid, 10.3)];
+  const p = piece(`clip-path: polygon(${shape.map(pct)}); --o: ${pct(at(mid, 28))}; --hinge: ${pct(at(mid, 10.3))}; --oy: ${-.28 * Math.cos(rad)}`, shape);
+  p.style.setProperty('--dx', .17 * Math.sin(rad) + rand(-.22, .22)); // lands roughly below where it grew
+  p.out = [Math.sin(rad), -Math.cos(rad)]; // which way it points
+  return p;
+}).sort(() => Math.random() - .5);
+const heart = piece('', [[0, 0], [100, 0], [100, 100], [0, 100]], 'heart'); // the last piece takes whatever is left
+const art = new Image(); art.src = 'zinnia.png';
+
+// The canvas. N is the size of zinnia.png, whose ink is black and gets tinted to the theme's ink colour.
+const N = 840, DRAW = 12000 /* ms the pencil takes */, SOFT = 7 /* how soft its tip is, in moments */;
+const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+canvas.width = canvas.height = N;
+const tint = () => { ctx.globalCompositeOperation = 'source-in'; ctx.fillStyle = getComputedStyle(canvas).color; ctx.fillRect(0, 0, N, N); };
+const lift = (p) => { // rub a piece out of the canvas; its own copy shows from now on
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath(); p.shape.forEach(([x, y]) => ctx.lineTo(x * N / 100, y * N / 100)); ctx.fill();
+};
+
+// Drawn in: DRAW_ORDER says when each bit of her drawing is made, 0 to 255 (see scripts/draw-map.mjs).
+// A clock runs through those moments. What has been drawn so far is kept as a veil, and each frame her drawing is
+// shown through it, so the graphite appears along each line as the pencil would go. No pixels are ever read back.
+async function grow() {
+  await art.decode();
+  const packed = new Blob([Uint8Array.from(atob(DRAW_ORDER), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate'));
+  const when = new Uint8Array(await new Response(packed).arrayBuffer()), M = Math.sqrt(when.length);
+  const from = new Uint32Array(258); // the map's pixels sorted by moment: moment m is order[from[m]] to order[from[m + 1]]
+  for (const m of when) from[m + 2]++;
+  for (let m = 2; m < 258; m++) from[m] += from[m - 1];
+  const order = new Uint32Array(when.length);
+  when.forEach((m, i) => order[from[m + 1]++] = i);
+
+  const veil = Object.assign(document.createElement('canvas'), { width: M, height: M }).getContext('2d'), frame = veil.createImageData(M, M);
+  flower.prepend(canvas);
+  // An empty animation is the clock, so a click's playbackRate speeds the pencil up along with everything else.
+  const clock = canvas.animate(null, { duration: DRAW, delay: Math.max(0, 2200 - performance.now()), fill: 'both', easing: 'cubic-bezier(.3, .2, .6, 1)' });
+  clock.playbackRate = rate;
+  let done = 0; // moments before this one are fully drawn
+  await new Promise((finished) => (function tick() {
+    const now = clock.effect.getComputedTiming().progress * (256 + SOFT);
+    for (let m = done; m < 256 && m < now; m++) {
+      const show = Math.min((now - m) / SOFT, 1);
+      for (let j = from[m]; j < from[m + 1]; j++) frame.data[order[j] * 4 + 3] = 255 * show;
+      if (show === 1) done = m + 1;
+    }
+    veil.putImageData(frame, 0, 0);
+    ctx.globalCompositeOperation = 'copy'; ctx.drawImage(veil.canvas, 0, 0, N, N);
+    ctx.globalCompositeOperation = 'source-in'; ctx.drawImage(art, 0, 0, N, N);
+    tint();
+    done < 256 ? requestAnimationFrame(tick) : finished();
+  })());
+  clock.cancel();
+}
+
+let rate = 1, timer;
+const falls = [], deg = Math.PI / 180;
+const smooth = (s) => (s = Math.min(Math.max(s, 0), 1)) * s * (3 - 2 * s);
+
+// A petal falls the way light flat things do. It droops on its hinge and lets go, turns face-down as the air catches it,
+// then rocks from side to side: stalling at the end of each swing, slipping down through the middle, banking as it goes.
+// It touches down on one edge, flops flat and slides a little. Everything is worked out here and played as keyframes.
+function drop(p) {
+  p.classList.remove('loose');
+  p.classList.add('down'); // where it ends up, in CSS, so it stays put on resize
+  const [tx, ty] = getComputedStyle(p).translate.split(' ').map(parseFloat), size = flower.offsetWidth, k = size / 500;
+  const [ox, oy] = p.out, hx = -.177 * size * ox, hy = -.177 * size * oy; // from the petal's middle back to its hinge
+  const droop = (ox * rand(10, 22) + rand(-4, 4)) * deg, hang = rand(.5, .8), carry = .35, ease = 2 / hang + 2;
+  const turned = (d) => [hx - (hx * Math.cos(d) - hy * Math.sin(d)), hy - (hx * Math.sin(d) + hy * Math.cos(d))]; // its middle, after turning d on the hinge
+  const [xa, ya] = turned(droop); // where it is when it lets go, and how fast it is moving
+  const vx = (hx * Math.sin(droop) + hy * Math.cos(droop)) * 2 * droop / hang, vy = (hy * Math.sin(droop) - hx * Math.cos(droop)) * 2 * droop / hang;
+  const swing = k * rand(16, 40), dip = swing * rand(.25, .45), period = rand(1, 1.5), first = ox > 0 ? 0 : Math.PI;
+  const bank = rand(14, 26) * deg, rock = rand(12, 30) * deg, roll = rand(8, 34) * deg, spin = parseFloat(p.style.getPropertyValue('--spin')) * deg;
+  const fly = Math.max(1.6, (ty - ya) / (innerHeight * rand(.095, .135))), settle = .6, slide = k * rand(4, 14) * Math.sign(tx - xa || 1), T = hang + fly + settle;
+
+  const pose = (t) => { // [x, y, bank, tilt back, roll, turn in its own plane]
+    if (t < hang) { const d = droop * (t / hang) ** 2; return [...turned(d), d, 0, 0, 0]; }
+    const u = t - hang, s = Math.min(u / fly, 1), th = first + 2 * Math.PI * u / period, gone = 1 - Math.exp(-u / carry);
+    const air = smooth(u / (.6 * period)) * smooth((fly - u) / .9); // the rocking builds once it is free and dies as it lands
+    const fall = (s < .25 ? s * s * 2 : s - .125) / .875, land = smooth((u - fly) / settle);
+    return [
+      xa + vx * carry * gone + (tx - slide - xa - vx * carry) * smooth(s) + swing * air * Math.sin(th) + slide * (1 - (1 - land) ** 2),
+      ya + vy * carry * gone + (ty - ya - vy * carry) * fall + dip * air * (Math.cos(2 * th) - 1) / 2,
+      droop * (1 + ease * u) * Math.exp(-2 * u) * (1 - smooth(s)) - bank * air * Math.sin(th),
+      67.67 * deg * smooth(u / (.4 * fly)) + rock * air * Math.cos(th) - 13 * deg * smooth((u - fly + .5) / .5) * (1 - land),
+      roll * air * Math.sin(th / 2 + 1),
+      spin * smooth(s),
+    ];
+  };
+  const n = Math.ceil(T * 30);
+  const falling = p.animate(Array.from({ length: n + 1 }, (_, i) => {
+    const [x, y, z, back, side, turn] = pose(T * i / n);
+    return { offset: i / n, translate: `${x}px ${y}px`, transform: `rotate(${z}rad) rotateX(${back}rad) rotateY(${side}rad) rotate(${turn}rad)` };
+  }), { duration: T * 1000 });
+  falling.playbackRate = rate;
+  return falling;
+}
+
+function loosen(p) { // trembles, then lets go
+  if (p.matches('.down, .loose')) return;
+  lift(p);
+  p.classList.add('loose');
+  falls.push(new Promise((landed) => setTimeout(() => drop(p).finished.then(landed), 800 / rate)));
+}
+
+function next() {
+  const p = petals.find((p) => !p.matches('.down, .loose'));
+  if (p) { loosen(p); timer = setTimeout(next, rand(900, 3000) / rate); return; }
+  flower.disabled = true;
+  Promise.all(falls).then(() => setTimeout(poof, 700 / rate)); // once the last petal is lying still
+}
+
+// The seed head does not fall. It draws a breath and bursts, the way a dandelion clock goes: every speck is a bit of her
+// drawing, thrown outwards, then carried off downwind. Most is dust; one in six is a seed under a tuft of fine hairs,
+// which hangs in the air longer and rides the breeze. The heavier grains sink. All of it fades.
+function poof() {
+  lift(heart);
+  heart.classList.add('ready');
+  const breath = heart.animate({ scale: [1, 1.05, .9], rotate: ['0deg', '2deg', '-2deg', '1deg', '0deg'] }, { duration: 900, easing: 'ease-in-out' });
+  breath.playbackRate = rate;
+  breath.finished.then(() => {
+    const box = flower.getBoundingClientRect(), k = box.width / 500, u = box.width / N * .9, R = .103 * N, C = 6, LAST = 7.5;
+    heart.remove();
+    main.classList.remove('waiting');
+    if (!art.naturalWidth) return;
+    const head = Object.assign(document.createElement('canvas'), { width: N, height: N }), h = head.getContext('2d'); // the head alone, to cut specks from
+    h.arc(N / 2, N / 2, R, 0, 7); h.clip(); h.drawImage(art, 0, 0, N, N);
+    const dust = document.body.appendChild(document.createElement('canvas')), d = dust.getContext('2d');
+    const dpr = Math.min(devicePixelRatio, 2, Math.sqrt(8e6 / (innerWidth * innerHeight)));
+    dust.className = 'dust'; dust.width = innerWidth * dpr; dust.height = innerHeight * dpr;
+    const specks = [];
+    for (let y = -R; y < R; y += C) for (let x = -R; x < R; x += C) {
+      const far = Math.hypot(x + C / 2, y + C / 2) / R, a = Math.atan2(y + C / 2, x + C / 2) + rand(-.5, .5);
+      const reach = k * rand(50, 240) * (.25 + .75 * far ** .7), seed = Math.random() < .16;
+      if (far < 1.05) specks.push({ seed, sx: N / 2 + x, sy: N / 2 + y, x: box.x + box.width / 2 + (x + C / 2) * u, y: box.y + box.height / 2 + (y + C / 2) * u,
+        bx: Math.cos(a) * reach, by: Math.sin(a) * reach - k * rand(0, 30), drag: rand(.22, .5), size: seed ? 1.2 : rand(.5, 1.3),
+        wx: k * (seed ? rand(40, 115) : rand(60, 210)), wy: seed ? -k * rand(8, 40) : Math.random() < .2 ? k * rand(15, 60) : -k * rand(6, 50),
+        sway: k * (seed ? rand(8, 20) : rand(3, 12)), beat: rand(1.5, 3.6), phase: rand(0, 6.3), turn: seed ? rand(.15, .45) : rand(-4, 4),
+        fade: seed ? rand(3, 5) : rand(1.1, 3.6), over: rand(1.2, 2.4), tuft: k * rand(7, 12), stalk: k * rand(5, 9) });
+    }
+    const clock = dust.animate(null, { duration: LAST * 1000, fill: 'forwards' });
+    clock.playbackRate = rate;
+    (function tick() {
+      const t = clock.effect.getComputedTiming().progress * LAST, wind = t * t / (t + 1.2); // the air takes over as the throw runs out
+      d.setTransform(1, 0, 0, 1, 0, 0); d.globalCompositeOperation = 'source-over'; d.clearRect(0, 0, dust.width, dust.height);
+      d.lineWidth = .7;
+      for (const s of specks) {
+        const alpha = Math.min(1, 1 - (t - s.fade) / s.over), out = 1 - Math.exp(-t / s.drag), bob = Math.sin(s.beat * t + s.phase);
+        if (alpha <= 0) continue;
+        const turn = s.seed ? (s.turn * bob + .3) * Math.min(wind, 1) : s.turn * (out + wind * .3); // a seed leans and rocks, dust tumbles
+        const cos = Math.cos(turn) * dpr, sin = Math.sin(turn) * dpr, side = C * u * (1 + (s.size - 1) * out);
+        d.setTransform(cos, sin, -sin, cos, (s.x + s.bx * out + s.wx * wind + s.sway * bob * Math.min(t, 1)) * dpr, (s.y + s.by * out + s.wy * wind) * dpr);
+        d.globalAlpha = alpha;
+        d.drawImage(head, s.sx, s.sy, C, C, -side / 2, -side / 2, side, side);
+        if (s.seed) { // its stalk and tuft, opening as it leaves
+          d.globalAlpha = alpha * .55 * out;
+          d.beginPath(); d.moveTo(0, 0);
+          for (let i = -3; i <= 3; i++) { d.lineTo(0, -s.stalk); d.lineTo(Math.sin(i * .4) * s.tuft * out, -s.stalk - Math.cos(i * .4) * s.tuft * out); }
+          d.stroke();
+        }
+      }
+      d.setTransform(1, 0, 0, 1, 0, 0); d.globalAlpha = 1; d.globalCompositeOperation = 'source-in'; // black specks, tinted to the ink colour
+      d.fillStyle = getComputedStyle(flower).color; d.fillRect(0, 0, dust.width, dust.height);
+      t < LAST ? requestAnimationFrame(tick) : dust.remove();
+    })();
+  });
+}
+
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  petals.forEach((p) => p.classList.add('down')); // already fallen, the seed head gone, name showing
+  heart.remove();
+  flower.disabled = true;
+} else {
+  main.classList.add('waiting');
+  flower.classList.add('growing');
+  new MutationObserver(tint).observe(meta, { attributes: true }); // the pull chain
+  systemDark.addEventListener('change', tint);
+  flower.addEventListener('pointerover', (e) => !flower.classList.contains('growing') && e.target.matches('.petal:not(.heart)') && loosen(e.target));
+  flower.addEventListener('click', () => {
+    rate = Math.min(rate * 1.6, 8);
+    document.getAnimations().forEach((a) => a.playbackRate = rate);
+    if (!flower.classList.contains('growing')) { clearTimeout(timer); next(); }
+  });
+  grow().catch(() => flower.classList.add('undrawn')) // the draw could not be set up: show the flower as it is
+    .then(() => { flower.classList.remove('growing'); timer = setTimeout(next, 2200 / rate); });
+}
+</script>
+</body>
+</html>
