@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "mkdir -p dist && cp index.html soon.css soon.js zinnia-draw.js zinnia.png dist/"
+  }
+}
