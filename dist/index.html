@@ -4,15 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<script>try { document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem('color-scheme') ?? 'light dark' } catch {}</script>
+<script>
+try { document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem('color-scheme') ?? 'light dark' } catch {}
+// A blank sheet until the drawing is ready to start (see grow), the corners and the pull chain a little after. Never for long.
+document.documentElement.className = 'loading quiet';
+setTimeout(() => document.documentElement.className = '', 7000);
+</script>
 <title>Taylor Murphy Studio</title>
 <meta name="description" content="Taylor Murphy Studio. Coming eventually.">
 <link rel="stylesheet" href="soon.css">
 <style>
 /* Option 1, petals: her graphite zinnia is drawn in, then sheds onto the studio floor, and the name is what's left. */
-main { --cy: 43dvh; --s: min(58vmin, 500px); }
+main { --cy: 43dvh; --s: min(46vmin, 400px); }
 .name { transition: opacity 4s ease .8s; }
 .waiting .name { opacity: 0; }
+
+/* It opens on a blank sheet, white or dark. The studio comes up when the drawing is ready to start, and the corners and
+   the pull chain only once it is under way, so nothing is looked at before the flower. */
+.studio { animation: none; }
+body { transition: opacity 1.6s ease-out; }
+.loading body { opacity: 0; }
+.quiet :is(.chain, .ig, .copy, nav) { visibility: hidden; }
+:root:not(.quiet) :is(.chain, .ig, .copy) { animation: arrive 4s ease-out; }
 
 .flower {
   position: absolute; left: var(--mid); top: var(--cy); width: var(--s); aspect-ratio: 1; translate: -50% -50%;
@@ -34,12 +47,24 @@ main { --cy: 43dvh; --s: min(58vmin, 500px); }
 .petal.down { translate: var(--tx) var(--ty); transform: scaleY(.38) rotate(var(--spin)); } /* lying on the floor */
 @keyframes wiggle { from { rotate: -2.4deg; } to { rotate: 2.4deg; } }
 .dust { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+/* When it grows back it has a stalk: the lower half of her rose stem, up out of the floor and in behind the flower. */
+.stalk {
+  position: absolute; left: var(--mid); top: calc(var(--cy) + var(--s) * .34); bottom: calc(100dvh - var(--floor) - 1dvh);
+  aspect-ratio: 480 / 509; translate: -70% 0; opacity: 0; transition: opacity 5s;
+  /* The reveal is a mask on this box and the drawing a mask on the layer inside it (as in stem.html). */
+  mask: linear-gradient(to top, transparent, #000 6% 68%, transparent) bottom / 100% 100% no-repeat;
+}
+.stalk::before { content: ""; position: absolute; inset: 0; background: var(--ink); mask: url(stem.png) bottom / 100% auto no-repeat; }
+.stalk.up { opacity: 1; transition: none; animation: rise 4s cubic-bezier(.3, 0, .2, 1) both; }
+@keyframes rise { from { mask-size: 100% 0%; } }
 </style>
 </head>
 <body>
 <div class="studio"></div>
 <main>
   <div class="name centre"><h1>taylor murphy</h1><p>coming eventually</p></div>
+  <div class="stalk" aria-hidden="true"></div>
   <button class="flower" aria-label="Let the petals fall faster"></button>
 </main>
 <a class="ig" href="https://www.instagram.com/chiaroscurocutie/" rel="me noopener">instagram</a>
@@ -47,7 +72,7 @@ main { --cy: 43dvh; --s: min(58vmin, 500px); }
 <script src="soon.js"></script>
 <script src="zinnia-draw.js"></script>
 <script>
-const main = document.querySelector('main'), flower = document.querySelector('.flower');
+const root = document.documentElement, main = document.querySelector('main'), flower = document.querySelector('.flower'), stalk = document.querySelector('.stalk');
 const rand = (a, b) => a + Math.random() * (b - a);
 const at = (deg, r) => [50 + r * Math.sin(deg * Math.PI / 180), 50 - r * Math.cos(deg * Math.PI / 180)]; // % of the drawing
 const pct = ([x, y]) => `${x}% ${y}%`;
@@ -67,6 +92,7 @@ const petals = cuts.slice(1).map((b, i) => {
   const p = piece(`clip-path: polygon(${shape.map(pct)}); --o: ${pct(at(mid, 28))}; --hinge: ${pct(at(mid, 10.3))}; --oy: ${-.28 * Math.cos(rad)}`, shape);
   p.style.setProperty('--dx', .17 * Math.sin(rad) + rand(-.22, .22)); // lands roughly below where it grew
   p.out = [Math.sin(rad), -Math.cos(rad)]; // which way it points
+  p.span = [a, b];
   return p;
 }).sort(() => Math.random() - .5);
 const heart = piece('', [[0, 0], [100, 0], [100, 100], [0, 100]], 'heart'); // the last piece takes whatever is left
@@ -85,20 +111,28 @@ const lift = (p) => { // rub a piece out of the canvas; its own copy shows from 
 // Drawn in: DRAW_ORDER says when each bit of her drawing is made, 0 to 255 (see scripts/draw-map.mjs).
 // A clock runs through those moments. What has been drawn so far is kept as a veil, and each frame her drawing is
 // shown through it, so the graphite appears along each line as the pencil would go. No pixels are ever read back.
+let pencil; // made once: the order her drawing is made in, and the veil it is shown through
 async function grow() {
-  await art.decode();
-  const packed = new Blob([Uint8Array.from(atob(DRAW_ORDER), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate'));
-  const when = new Uint8Array(await new Response(packed).arrayBuffer()), M = Math.sqrt(when.length);
-  const from = new Uint32Array(258); // the map's pixels sorted by moment: moment m is order[from[m]] to order[from[m + 1]]
-  for (const m of when) from[m + 2]++;
-  for (let m = 2; m < 258; m++) from[m] += from[m - 1];
-  const order = new Uint32Array(when.length);
-  when.forEach((m, i) => order[from[m + 1]++] = i);
-
-  const veil = Object.assign(document.createElement('canvas'), { width: M, height: M }).getContext('2d'), frame = veil.createImageData(M, M);
-  flower.prepend(canvas);
+  pencil ??= (async () => {
+    await art.decode();
+    const packed = new Blob([Uint8Array.from(atob(DRAW_ORDER), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate'));
+    const when = new Uint8Array(await new Response(packed).arrayBuffer()), M = Math.sqrt(when.length);
+    const from = new Uint32Array(258); // the map's pixels sorted by moment: moment m is order[from[m]] to order[from[m + 1]]
+    for (const m of when) from[m + 2]++;
+    for (let m = 2; m < 258; m++) from[m] += from[m - 1];
+    const order = new Uint32Array(when.length);
+    when.forEach((m, i) => order[from[m + 1]++] = i);
+    const veil = Object.assign(document.createElement('canvas'), { width: M, height: M }).getContext('2d');
+    flower.prepend(canvas);
+    return { from, order, veil, frame: veil.createImageData(M, M) };
+  })();
+  const { from, order, veil, frame } = await pencil;
+  frame.data.fill(0);
+  const wait = root.classList.contains('loading') ? 1400 : 0; // the first time: let the studio come up, then draw
+  root.classList.remove('loading');
+  setTimeout(() => root.classList.remove('quiet'), wait + 2600);
   // An empty animation is the clock, so a click's playbackRate speeds the pencil up along with everything else.
-  const clock = canvas.animate(null, { duration: DRAW, delay: Math.max(0, 2200 - performance.now()), fill: 'both', easing: 'cubic-bezier(.3, .2, .6, 1)' });
+  const clock = canvas.animate(null, { duration: DRAW, delay: wait, fill: 'both', easing: 'cubic-bezier(.3, .2, .6, 1)' });
   clock.playbackRate = rate;
   let done = 0; // moments before this one are fully drawn
   await new Promise((finished) => (function tick() {
@@ -174,63 +208,112 @@ function next() {
   Promise.all(falls).then(() => setTimeout(poof, 700 / rate)); // once the last petal is lying still
 }
 
-// The seed head does not fall. It draws a breath and bursts, the way a dandelion clock goes: every speck is a bit of her
-// drawing, thrown outwards, then carried off downwind. Most is dust; one in six is a seed under a tuft of fine hairs,
-// which hangs in the air longer and rides the breeze. The heavier grains sink. All of it fades.
+// Dust. Every speck is a bit of her drawing, C pixels square. It stays where it lies until its moment (go), is thrown, and
+// then the air has it: off downwind, fading. `lie` is how it sits until then: the drawing's pixels to the screen's (a, b, c, d).
+function blow(from, C, specks, LAST) {
+  const dust = document.body.appendChild(document.createElement('canvas')), d = dust.getContext('2d');
+  const dpr = Math.min(devicePixelRatio, 2, Math.sqrt(8e6 / (innerWidth * innerHeight)));
+  dust.className = 'dust'; dust.width = innerWidth * dpr; dust.height = innerHeight * dpr;
+  const clock = dust.animate(null, { duration: LAST * 1000, fill: 'forwards' });
+  clock.playbackRate = rate;
+  (function tick() {
+    const now = clock.effect.getComputedTiming().progress * LAST;
+    d.setTransform(1, 0, 0, 1, 0, 0); d.globalCompositeOperation = 'source-over'; d.clearRect(0, 0, dust.width, dust.height);
+    d.lineWidth = .7;
+    for (const s of specks) {
+      const t = now - s.go, wind = t * t / (t + 1.2); // the air takes over as the throw runs out
+      const alpha = Math.min(1, s.rise ? t / s.rise : 1, 1 - (t - s.fade) / s.over), out = 1 - Math.exp(-t / s.drag), bob = Math.sin(s.beat * t + s.phase);
+      if (t < 0 || alpha <= 0) continue;
+      const turn = s.seed ? (s.turn * bob + .3) * Math.min(wind, 1) : s.turn * (out + wind * .3); // a seed leans and rocks, dust tumbles
+      const cos = Math.cos(turn) * dpr, sin = Math.sin(turn) * dpr, big = 1 + (s.size - 1) * out, [a, b, c, e] = s.lie;
+      const x = (s.x + s.bx * out + s.wx * wind + s.sway * bob * Math.min(t, 1)) * dpr, y = (s.y + s.by * out + s.wy * wind) * dpr;
+      d.setTransform((cos * a - sin * b) * big, (sin * a + cos * b) * big, (cos * c - sin * e) * big, (sin * c + cos * e) * big, x, y);
+      d.globalAlpha = alpha * s.ink;
+      d.drawImage(from, s.sx, s.sy, C, C, -C / 2, -C / 2, C, C);
+      if (s.seed) { // its stalk and tuft, opening as it leaves
+        d.setTransform(cos, sin, -sin, cos, x, y);
+        d.globalAlpha = alpha * .55 * out;
+        d.beginPath(); d.moveTo(0, 0);
+        for (let i = -3; i <= 3; i++) { d.lineTo(0, -s.stalk); d.lineTo(Math.sin(i * .4) * s.tuft * out, -s.stalk - Math.cos(i * .4) * s.tuft * out); }
+        d.stroke();
+      }
+    }
+    d.setTransform(1, 0, 0, 1, 0, 0); d.globalAlpha = 1; d.globalCompositeOperation = 'source-in'; // black specks, tinted to the ink colour
+    d.fillStyle = getComputedStyle(flower).color; d.fillRect(0, 0, dust.width, dust.height);
+    now < LAST ? requestAnimationFrame(tick) : dust.remove();
+  })();
+  return clock.finished;
+}
+
+// The seed head does not fall. It draws a breath and bursts, the way a dandelion clock goes: every speck is thrown
+// outwards, then carried off. Most is dust; one in six is a seed under a tuft of fine hairs, which hangs in the air longer
+// and rides the breeze. The heavier grains sink.
 function poof() {
   lift(heart);
   heart.classList.add('ready');
   const breath = heart.animate({ scale: [1, 1.05, .9], rotate: ['0deg', '2deg', '-2deg', '1deg', '0deg'] }, { duration: 900, easing: 'ease-in-out' });
   breath.playbackRate = rate;
   breath.finished.then(() => {
-    const box = flower.getBoundingClientRect(), k = box.width / 500, u = box.width / N * .9, R = .103 * N, C = 6, LAST = 7.5;
-    heart.remove();
+    const box = flower.getBoundingClientRect(), k = box.width / 500, u = box.width / N * .9, R = .103 * N, C = 6;
+    heart.classList.remove('ready');
     main.classList.remove('waiting');
     if (!art.naturalWidth) return;
     const head = Object.assign(document.createElement('canvas'), { width: N, height: N }), h = head.getContext('2d'); // the head alone, to cut specks from
     h.arc(N / 2, N / 2, R, 0, 7); h.clip(); h.drawImage(art, 0, 0, N, N);
-    const dust = document.body.appendChild(document.createElement('canvas')), d = dust.getContext('2d');
-    const dpr = Math.min(devicePixelRatio, 2, Math.sqrt(8e6 / (innerWidth * innerHeight)));
-    dust.className = 'dust'; dust.width = innerWidth * dpr; dust.height = innerHeight * dpr;
     const specks = [];
     for (let y = -R; y < R; y += C) for (let x = -R; x < R; x += C) {
       const far = Math.hypot(x + C / 2, y + C / 2) / R, a = Math.atan2(y + C / 2, x + C / 2) + rand(-.5, .5);
       const reach = k * rand(50, 240) * (.25 + .75 * far ** .7), seed = Math.random() < .16;
-      if (far < 1.05) specks.push({ seed, sx: N / 2 + x, sy: N / 2 + y, x: box.x + box.width / 2 + (x + C / 2) * u, y: box.y + box.height / 2 + (y + C / 2) * u,
+      if (far < 1.05) specks.push({ seed, go: 0, ink: 1, lie: [u, 0, 0, u], sx: N / 2 + x, sy: N / 2 + y, x: box.x + box.width / 2 + (x + C / 2) * u, y: box.y + box.height / 2 + (y + C / 2) * u,
         bx: Math.cos(a) * reach, by: Math.sin(a) * reach - k * rand(0, 30), drag: rand(.22, .5), size: seed ? 1.2 : rand(.5, 1.3),
         wx: k * (seed ? rand(40, 115) : rand(60, 210)), wy: seed ? -k * rand(8, 40) : Math.random() < .2 ? k * rand(15, 60) : -k * rand(6, 50),
         sway: k * (seed ? rand(8, 20) : rand(3, 12)), beat: rand(1.5, 3.6), phase: rand(0, 6.3), turn: seed ? rand(.15, .45) : rand(-4, 4),
         fade: seed ? rand(3, 5) : rand(1.1, 3.6), over: rand(1.2, 2.4), tuft: k * rand(7, 12), stalk: k * rand(5, 9) });
     }
-    const clock = dust.animate(null, { duration: LAST * 1000, fill: 'forwards' });
-    clock.playbackRate = rate;
-    (function tick() {
-      const t = clock.effect.getComputedTiming().progress * LAST, wind = t * t / (t + 1.2); // the air takes over as the throw runs out
-      d.setTransform(1, 0, 0, 1, 0, 0); d.globalCompositeOperation = 'source-over'; d.clearRect(0, 0, dust.width, dust.height);
-      d.lineWidth = .7;
-      for (const s of specks) {
-        const alpha = Math.min(1, 1 - (t - s.fade) / s.over), out = 1 - Math.exp(-t / s.drag), bob = Math.sin(s.beat * t + s.phase);
-        if (alpha <= 0) continue;
-        const turn = s.seed ? (s.turn * bob + .3) * Math.min(wind, 1) : s.turn * (out + wind * .3); // a seed leans and rocks, dust tumbles
-        const cos = Math.cos(turn) * dpr, sin = Math.sin(turn) * dpr, side = C * u * (1 + (s.size - 1) * out);
-        d.setTransform(cos, sin, -sin, cos, (s.x + s.bx * out + s.wx * wind + s.sway * bob * Math.min(t, 1)) * dpr, (s.y + s.by * out + s.wy * wind) * dpr);
-        d.globalAlpha = alpha;
-        d.drawImage(head, s.sx, s.sy, C, C, -side / 2, -side / 2, side, side);
-        if (s.seed) { // its stalk and tuft, opening as it leaves
-          d.globalAlpha = alpha * .55 * out;
-          d.beginPath(); d.moveTo(0, 0);
-          for (let i = -3; i <= 3; i++) { d.lineTo(0, -s.stalk); d.lineTo(Math.sin(i * .4) * s.tuft * out, -s.stalk - Math.cos(i * .4) * s.tuft * out); }
-          d.stroke();
-        }
-      }
-      d.setTransform(1, 0, 0, 1, 0, 0); d.globalAlpha = 1; d.globalCompositeOperation = 'source-in'; // black specks, tinted to the ink colour
-      d.fillStyle = getComputedStyle(flower).color; d.fillRect(0, 0, dust.width, dust.height);
-      t < LAST ? requestAnimationFrame(tick) : dust.remove();
-    })();
+    blow(head, C, specks, 7.5).then(() => setTimeout(crumble, 5000 / rate)); // the name has the floor to itself for a while
   });
 }
 
+// Then the fallen petals crumble where they lie, a grain at a time, and the dust is blown away along the floor.
+function crumble() {
+  const box = flower.getBoundingClientRect(), k = box.width / 500, C = 12, specks = [];
+  stalk.classList.remove('up');
+  const lying = petals.map((p) => {
+    const css = getComputedStyle(p), [ox, oy] = css.transformOrigin.split(' ').map(parseFloat), [tx, ty] = css.translate.split(' ').map(parseFloat);
+    const lie = new DOMMatrix().translate(box.x + tx + ox, box.y + ty + oy).multiply(new DOMMatrix(css.transform)).translate(-ox, -oy).scale(box.width / N);
+    const go = rand(0, 1.5);
+    p.animate({ opacity: [1, 0] }, { duration: 3300, delay: go * 1000, fill: 'both' }).playbackRate = rate;
+    return { p, lie, go };
+  });
+  for (let y = 0; y < N; y += C) for (let x = 0; x < N; x += C) {
+    const cx = x + C / 2 - N / 2, cy = y + C / 2 - N / 2, turn = (Math.atan2(cx, -cy) / deg + 352) % 360 + 8; // clockwise from 12 o'clock, counted as the cuts are
+    const l = Math.hypot(cx, cy) > .103 * N && lying.find(({ p }) => turn >= p.span[0] && turn < p.span[1]);
+    if (!l) continue;
+    const at = l.lie.transformPoint({ x: x + C / 2, y: y + C / 2 });
+    specks.push({ go: l.go + rand(0, 3.3), rise: .3, ink: .8, lie: [l.lie.a, l.lie.b, l.lie.c, l.lie.d], sx: x, sy: y, x: at.x, y: at.y,
+      bx: k * rand(-6, 14), by: -k * rand(2, 16), drag: rand(.3, .7), size: rand(.6, 1.2),
+      wx: k * rand(50, 190), wy: Math.random() < .3 ? k * rand(2, 12) : -k * rand(4, 34),
+      sway: k * rand(2, 8), beat: rand(1.5, 3.6), phase: rand(0, 6.3), turn: rand(-4, 4), fade: rand(.5, 1.5), over: rand(.7, 1.2) });
+  }
+  blow(art, C, specks, 7.6).then(regrow);
+}
+
+// And it grows again, on a stalk this time, to shed again.
+function regrow() {
+  rate = 1;
+  petals.sort(() => Math.random() - .5).forEach((p) => { p.getAnimations().forEach((a) => a.cancel()); p.classList.remove('down'); });
+  falls.length = 0;
+  main.classList.add('waiting');
+  flower.classList.replace('undrawn', 'growing') || flower.classList.add('growing');
+  flower.disabled = false;
+  stalk.classList.add('up');
+  setTimeout(draw, 3400);
+}
+const draw = () => grow().catch(() => flower.classList.add('undrawn')) // the draw could not be set up: show the flower as it is
+  .then(() => { root.className = ''; flower.classList.remove('growing'); timer = setTimeout(next, 2200 / rate); });
+
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  root.className = '';
   petals.forEach((p) => p.classList.add('down')); // already fallen, the seed head gone, name showing
   heart.remove();
   flower.disabled = true;
@@ -245,8 +328,7 @@ if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
     document.getAnimations().forEach((a) => a.playbackRate = rate);
     if (!flower.classList.contains('growing')) { clearTimeout(timer); next(); }
   });
-  grow().catch(() => flower.classList.add('undrawn')) // the draw could not be set up: show the flower as it is
-    .then(() => { flower.classList.remove('growing'); timer = setTimeout(next, 2200 / rate); });
+  draw();
 }
 </script>
 </body>
